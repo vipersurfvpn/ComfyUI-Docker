@@ -12,7 +12,7 @@ echo "########################################"
 
 mkdir -p /default-comfyui-bundle
 cd /default-comfyui-bundle
-git clone 'https://github.com/comfyanonymous/ComfyUI.git'
+git clone 'https://github.com/Comfy-Org/ComfyUI.git'
 cd /default-comfyui-bundle/ComfyUI
 # Using stable version (has a release tag)
 git reset --hard "$(git tag | grep -e '^v' | sort -V | tail -1)"
@@ -21,21 +21,20 @@ cd /default-comfyui-bundle/ComfyUI/custom_nodes
 gcs https://github.com/Comfy-Org/ComfyUI-Manager.git
 
 # Force ComfyUI-Manager to use PIP instead of UV
-mkdir -p /default-comfyui-bundle/ComfyUI/user/default/ComfyUI-Manager
+mkdir -p /default-comfyui-bundle/ComfyUI/user/__manager
 
-cat <<EOF > /default-comfyui-bundle/ComfyUI/user/default/ComfyUI-Manager/config.ini
+cat <<EOF > /default-comfyui-bundle/ComfyUI/user/__manager/config.ini
 [default]
 use_uv = False
+security_level = weak
+downgrade_blacklist = torch, torchvision, torchaudio
 EOF
 
 echo "########################################"
 echo "[INFO] Downloading Models..."
 echo "########################################"
 
-# VAE Models
-cd /default-comfyui-bundle/ComfyUI/models/vae
-
-aria2c 'https://github.com/madebyollin/taesd/raw/refs/heads/main/taesdxl_decoder.pth'
-aria2c 'https://github.com/madebyollin/taesd/raw/refs/heads/main/taesd_decoder.pth'
-aria2c 'https://github.com/madebyollin/taesd/raw/refs/heads/main/taesd3_decoder.pth'
-aria2c 'https://github.com/madebyollin/taesd/raw/refs/heads/main/taef1_decoder.pth'
+cd /default-comfyui-bundle/ComfyUI/models/vae_approx
+gcs https://github.com/madebyollin/taesd.git
+cp taesd/*.pth .
+rm -rf taesd

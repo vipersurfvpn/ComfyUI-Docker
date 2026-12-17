@@ -4,8 +4,9 @@ set -eu
 echo '#' > pak5.txt
 
 array=(
-https://github.com/comfyanonymous/ComfyUI/raw/refs/heads/master/requirements.txt
+https://github.com/Comfy-Org/ComfyUI/raw/refs/heads/master/requirements.txt
 https://github.com/Comfy-Org/ComfyUI-Manager/raw/refs/heads/main/requirements.txt
+https://github.com/city96/ComfyUI-GGUF/raw/refs/heads/main/requirements.txt
 https://github.com/cubiq/ComfyUI_essentials/raw/refs/heads/main/requirements.txt
 https://github.com/cubiq/ComfyUI_FaceAnalysis/raw/refs/heads/main/requirements.txt
 https://github.com/cubiq/ComfyUI_InstantID/raw/refs/heads/main/requirements.txt
@@ -15,7 +16,7 @@ https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite/raw/refs/heads/main/requ
 https://github.com/ltdrdata/ComfyUI-Impact-Pack/raw/refs/heads/Main/requirements.txt
 https://github.com/ltdrdata/ComfyUI-Impact-Subpack/raw/refs/heads/main/requirements.txt
 https://github.com/ltdrdata/ComfyUI-Inspire-Pack/raw/refs/heads/main/requirements.txt
-https://github.com/WASasquatch/was-node-suite-comfyui/raw/refs/heads/main/requirements.txt
+https://github.com/ltdrdata/was-node-suite-comfyui/raw/refs/heads/main/requirements.txt
 )
 
 for line in "${array[@]}";

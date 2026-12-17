@@ -1,49 +1,27 @@
 ################################################################################
 # Dockerfile that builds 'yanwk/comfyui-boot:cu126-slim'
-# A runtime environment for https://github.com/comfyanonymous/ComfyUI
+# A runtime environment for https://github.com/Comfy-Org/ComfyUI
 # Using CUDA 12.6, Python 3.12
 # The container will be running in root (easy for rootless deploy).
 ################################################################################
 
-FROM docker.io/opensuse/tumbleweed:latest
+FROM docker.io/opensuse/leap:15.6
 
 LABEL maintainer="YAN Wenkun <code@yanwk.fun>"
 
-RUN set -eu
-
 ################################################################################
 # Python and tools
-# Since this image is so big, we use openSUSE-verified PIP packages for compatibility.
+
+RUN --mount=type=cache,target=/var/cache/zypp \
+    zypper update --no-confirm
 
 RUN --mount=type=cache,target=/var/cache/zypp \
     zypper addrepo --check --refresh --priority 90 \
-        'https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Tumbleweed/Essentials/' packman-essentials \
+        'https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Leap_15.6/Essentials/' packman-essentials \
     && zypper --gpg-auto-import-keys \
         install --no-confirm --auto-agree-with-licenses \
 python312-devel \
-python312-pip \
-python312-wheel \
-python312-setuptools \
-python312-Cython \
-python312-py-build-cmake \
-python312-matplotlib \
-python312-mpmath \
-python312-numba-devel \
-# python312-numpy \ # Numba conflicts with latest NumPy
-python312-onnx \
-python312-pandas \
-python312-scikit-build \
-python312-scikit-build-core-pyproject \
-python312-scikit-image \
-python312-scikit-learn \
-python312-scipy
-
-RUN --mount=type=cache,target=/var/cache/zypp \
-    zypper --gpg-auto-import-keys \
-        install --no-confirm --auto-agree-with-licenses \
-python312-opencv \
-opencv \
-opencv-devel \
+python312-dbm \
 Mesa-libGL1 \
 Mesa-libEGL-devel \
 libgthread-2_0-0 \
@@ -52,32 +30,40 @@ libQt5OpenGL5
 RUN --mount=type=cache,target=/var/cache/zypp \
     zypper --gpg-auto-import-keys \
         install --no-confirm --auto-agree-with-licenses \
-python312-ffmpeg-python \
-python312-imageio \
-python312-svglib \
-ffmpeg \
+ffmpeg-8 \
 x264 \
 x265 \
-python312-GitPython \
-python312-pygit2 \
-git
+git \
+git-lfs
 
 RUN --mount=type=cache,target=/var/cache/zypp \
     zypper --gpg-auto-import-keys \
         install --no-confirm --auto-agree-with-licenses \
 make \
+cmake \
 bison \
 gawk \
 ninja \
 aria2 \
 findutils \
-fish \
 fd \
-fuse \
 vim \
 which \
-google-noto-sans-fonts \
-    && rm -v /usr/lib64/python3.12/EXTERNALLY-MANAGED \
+tar \
+gzip \
+xz \
+wget \
+update-alternatives \
+google-noto-sans-cjk-fonts
+
+
+RUN --mount=type=cache,target=/var/cache/zypp \
+    zypper --non-interactive \
+        install --force-resolution \
+fish
+
+# Remove the need for 'pip install --break-system-packages'
+RUN rm -vf /usr/lib64/python3.12/EXTERNALLY-MANAGED \
     # Ensure default Python version
     && update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 100
 
@@ -116,9 +102,11 @@ cpp13 \
 # PyTorch, xFormers
 # Break down the steps, so we have more but smaller image layers.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip list \
-    && pip install \
-        --upgrade pip wheel setuptools
+    python3 -m ensurepip --upgrade \
+    && update-alternatives --install /usr/bin/pip pip /usr/local/bin/pip3.12 100 \
+    && pip install --upgrade \
+        pip wheel setuptools packaging \
+    && pip list
 
 # 1. Dry run pip install to get the list of packages
 #    (first run to show logs, then grep the output)
@@ -126,10 +114,10 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 #    Example: nvidia-cuda-runtime-cu12-12.6.77 -> nvidia-cuda-runtime-cu12==12.6.77
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
-        --dry-run xformers torchvision torchaudio \
+        --dry-run xformers torch torchvision torchaudio \
         --index-url https://download.pytorch.org/whl/cu126 \
     && pip install \
-        --dry-run xformers torchvision torchaudio \
+        --dry-run xformers torch torchvision torchaudio \
         --index-url https://download.pytorch.org/whl/cu126 \
             | grep -oP '(?<=Would install ).*' > /tmp/packages.txt \
     && grep -oP 'nvidia-\S+-\S+' /tmp/packages.txt \
@@ -183,13 +171,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # Install everything else, also works as a fail-safe
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
-        xformers torchvision torchaudio \
-        --index-url https://download.pytorch.org/whl/cu126
-
-# Install Triton (redundant)
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install \
-        triton pytorch-triton \
+        xformers torch torchvision torchaudio \
         --index-url https://download.pytorch.org/whl/cu126
 
 # Bind libs (.so files)
@@ -216,16 +198,26 @@ ${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 # Deps for ComfyUI & custom nodes
 COPY builder-scripts/.  /builder-scripts/
 
+# Generate a version constraints file to pin PyTorch (prevent later installs from changing its version)
+RUN pip list --format=freeze \
+        | awk -F== 'BEGIN{want["torch"]=1;want["torchvision"]=1;want["torchaudio"]=1} $1 in want{print $1 "==" $2}' \
+        > /builder-scripts/constraints.txt \
+    && echo "Pinned PyTorch version:" \
+    && cat /builder-scripts/constraints.txt
+
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
+        -c /builder-scripts/constraints.txt \
         -r /builder-scripts/pak3.txt
 
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
+        -c /builder-scripts/constraints.txt \
         -r /builder-scripts/pak5.txt
 
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
+        -c /builder-scripts/constraints.txt \
         -r /builder-scripts/pak7.txt
 
 # TempFix: Prevent SAM-2 from installing CUDA packages
@@ -248,6 +240,7 @@ RUN bash /builder-scripts/preload-cache.sh
 # Install deps (comfyui-frontend-package, etc) pair to the preloaded ComfyUI version
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
+        -c /builder-scripts/constraints.txt \
         -r '/default-comfyui-bundle/ComfyUI/requirements.txt' \
         -r '/default-comfyui-bundle/ComfyUI/custom_nodes/ComfyUI-Manager/requirements.txt' \
     && pip list

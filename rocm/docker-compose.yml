@@ -24,7 +24,7 @@ services:
       - "./storage-user/workflows:/root/ComfyUI/user/default/workflows"
     environment:
       - CLI_ARGS=
-      # - CLI_ARGS="--disable-smart-memory --use-pytorch-cross-attention"
+      # - CLI_ARGS=--disable-smart-memory --use-pytorch-cross-attention
       # - HSA_OVERRIDE_GFX_VERSION=11.0.0
       # - HIP_VISIBLE_DEVICES=0
       # - HSA_DISABLE_FRAGMENT_ALLOCATOR=1
@@ -40,3 +40,4 @@ services:
     security_opt:
       - seccomp:unconfined
       - label:disable
+    # shm_size: 8g # Uncomment if you don't want to use --ipc=host

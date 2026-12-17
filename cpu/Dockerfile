@@ -1,6 +1,6 @@
 ################################################################################
 # Dockerfile that builds 'yanwk/comfyui-boot:cpu'
-# A runtime environment for https://github.com/comfyanonymous/ComfyUI
+# A runtime environment for https://github.com/Comfy-Org/ComfyUI
 # Using CPU only (not using GPU).
 # The container will be running in root (easy for rootless deploy).
 ################################################################################
@@ -8,8 +8,6 @@
 FROM docker.io/opensuse/tumbleweed:latest
 
 LABEL maintainer="YAN Wenkun <code@yanwk.fun>"
-
-RUN set -eu
 
 ################################################################################
 # Python and tools
@@ -28,9 +26,10 @@ python313-Cython \
 python313-py-build-cmake \
 python313-matplotlib \
 python313-mpmath \
-python313-numba-devel \
-# python313-numpy \ # Latest NumPy conflicts with Numba
-python313-onnx \
+## Numba has dependency conflicts
+# python313-numba-devel \
+# python313-numpy \
+# python313-onnx \
 python313-pandas \
 python313-scikit-build \
 python313-scikit-build-core-pyproject \
@@ -76,7 +75,7 @@ python313-PyYAML \
 python313-regex \
 python313-qrcode \
 python313-rich \
-python313-safetensors \
+# python313-safetensors \
 python313-simpleeval \
 python313-SoundFile \
 python313-SQLAlchemy \
@@ -101,13 +100,13 @@ make \
 ninja \
 git \
 aria2 \
-fish \
+# fish \
 fd \
 vim \
 which \
 opencv \
 opencv-devel \
-ffmpeg \
+ffmpeg-8 \
 x264 \
 x265 \
 google-noto-sans-fonts \
@@ -174,16 +173,26 @@ ${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 # Deps for ComfyUI & custom nodes
 COPY builder-scripts/.  /builder-scripts/
 
+# Generate a version constraints file to pin PyTorch (prevent later installs from changing its version)
+RUN pip list --format=freeze \
+        | awk -F== 'BEGIN{want["torch"]=1;want["torchvision"]=1;want["torchaudio"]=1} $1 in want{print $1 "==" $2}' \
+        > /builder-scripts/constraints.txt \
+    && echo "Pinned PyTorch version:" \
+    && cat /builder-scripts/constraints.txt
+
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
+        -c /builder-scripts/constraints.txt \
         -r /builder-scripts/pak3.txt
 
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
+        -c /builder-scripts/constraints.txt \
         -r /builder-scripts/pak5.txt
 
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
+        -c /builder-scripts/constraints.txt \
         -r /builder-scripts/pak7.txt
 
 ################################################################################
@@ -196,6 +205,7 @@ RUN bash /builder-scripts/preload-cache.sh
 # Install deps (comfyui-frontend-package, etc) pair to the preloaded ComfyUI version
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
+        -c /builder-scripts/constraints.txt \
         -r '/default-comfyui-bundle/ComfyUI/requirements.txt' \
         -r '/default-comfyui-bundle/ComfyUI/custom_nodes/ComfyUI-Manager/requirements.txt' \
     && pip list

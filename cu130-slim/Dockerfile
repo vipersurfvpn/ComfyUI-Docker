@@ -1,6 +1,6 @@
 ################################################################################
 # Dockerfile that builds 'yanwk/comfyui-boot:cu130-slim'
-# A runtime environment for https://github.com/comfyanonymous/ComfyUI
+# A runtime environment for https://github.com/Comfy-Org/ComfyUI
 # Using CUDA 13.0, Python 3.13 (with GIL).
 # Does not install xFormers by default.
 # The container will be running in root (easy for rootless deploy).
@@ -9,8 +9,6 @@
 FROM docker.io/opensuse/tumbleweed:latest
 
 LABEL maintainer="YAN Wenkun <code@yanwk.fun>"
-
-RUN set -eu
 
 ################################################################################
 # Python and tools
@@ -29,9 +27,10 @@ python313-Cython \
 python313-py-build-cmake \
 python313-matplotlib \
 python313-mpmath \
-python313-numba-devel \
-# python313-numpy \ # Numba conflicts with latest NumPy
-python313-onnx \
+## Numba has dependency conflicts
+# python313-numba-devel \
+# python313-numpy \
+# python313-onnx \
 python313-pandas \
 python313-scikit-build \
 python313-scikit-build-core-pyproject \
@@ -56,7 +55,7 @@ RUN --mount=type=cache,target=/var/cache/zypp \
 python313-ffmpeg-python \
 python313-imageio \
 python313-svglib \
-ffmpeg \
+ffmpeg-8 \
 x264 \
 x265 \
 python313-GitPython \
@@ -68,11 +67,11 @@ RUN --mount=type=cache,target=/var/cache/zypp \
         install --no-confirm --auto-agree-with-licenses \
 make \
 bison \
-gawk \
+# gawk \
 ninja \
 aria2 \
 findutils \
-fish \
+# fish \
 fd \
 fuse \
 vim \
@@ -179,46 +178,51 @@ RUN --mount=type=cache,target=/root/.cache/pip \
         torch torchvision torchaudio \
         --index-url https://download.pytorch.org/whl/cu130
 
-# Install Triton (redundant)
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install \
-        triton pytorch-triton \
-        --index-url https://download.pytorch.org/whl/cu130
-
 # Bind libs (.so files)
 # Ref: https://github.com/pytorch/pytorch/blob/main/.ci/manywheel/build_cuda.sh
 ENV LD_LIBRARY_PATH="/usr/local/lib64/python3.13/site-packages/torch/lib\
-:/usr/local/lib/python3.13/site-packages/cusparselt/lib\
-:/usr/local/lib/python3.13/site-packages/nvidia/cublas/lib\
-:/usr/local/lib/python3.13/site-packages/nvidia/cuda_cupti/lib\
-:/usr/local/lib/python3.13/site-packages/nvidia/cuda_nvrtc/lib\
-:/usr/local/lib/python3.13/site-packages/nvidia/cuda_runtime/lib\
+# :/usr/local/lib/python3.13/site-packages/cusparselt/lib\
+:/usr/local/lib/python3.13/site-packages/nvidia/cu13/lib\
+# :/usr/local/lib/python3.13/site-packages/nvidia/cublas/lib\
+# :/usr/local/lib/python3.13/site-packages/nvidia/cuda_cupti/lib\
+# :/usr/local/lib/python3.13/site-packages/nvidia/cuda_nvrtc/lib\
+# :/usr/local/lib/python3.13/site-packages/nvidia/cuda_runtime/lib\
 :/usr/local/lib/python3.13/site-packages/nvidia/cudnn/lib\
-:/usr/local/lib/python3.13/site-packages/nvidia/cufft/lib\
-:/usr/local/lib/python3.13/site-packages/nvidia/cufile/lib\
-:/usr/local/lib/python3.13/site-packages/nvidia/curand/lib\
-:/usr/local/lib/python3.13/site-packages/nvidia/cusolver/lib\
-:/usr/local/lib/python3.13/site-packages/nvidia/cusparse/lib\
+# :/usr/local/lib/python3.13/site-packages/nvidia/cufft/lib\
+# :/usr/local/lib/python3.13/site-packages/nvidia/cufile/lib\
+# :/usr/local/lib/python3.13/site-packages/nvidia/curand/lib\
+# :/usr/local/lib/python3.13/site-packages/nvidia/cusolver/lib\
+# :/usr/local/lib/python3.13/site-packages/nvidia/cusparse/lib\
 :/usr/local/lib/python3.13/site-packages/nvidia/cusparselt/lib\
 :/usr/local/lib/python3.13/site-packages/nvidia/nccl/lib\
-:/usr/local/lib/python3.13/site-packages/nvidia/nvjitlink/lib\
+# :/usr/local/lib/python3.13/site-packages/nvidia/nvjitlink/lib\
 :/usr/local/lib/python3.13/site-packages/nvidia/nvshmem/lib\
-:/usr/local/lib/python3.13/site-packages/nvidia/nvtx/lib\
+# :/usr/local/lib/python3.13/site-packages/nvidia/nvtx/lib\
 ${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 
 # Deps for ComfyUI & custom nodes
 COPY builder-scripts/.  /builder-scripts/
 
+# Generate a version constraints file to pin PyTorch (prevent later installs from changing its version)
+RUN pip list --format=freeze \
+        | awk -F== 'BEGIN{want["torch"]=1;want["torchvision"]=1;want["torchaudio"]=1} $1 in want{print $1 "==" $2}' \
+        > /builder-scripts/constraints.txt \
+    && echo "Pinned PyTorch version:" \
+    && cat /builder-scripts/constraints.txt
+
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
+        -c /builder-scripts/constraints.txt \
         -r /builder-scripts/pak3.txt
 
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
+        -c /builder-scripts/constraints.txt \
         -r /builder-scripts/pak5.txt
 
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
+        -c /builder-scripts/constraints.txt \
         -r /builder-scripts/pak7.txt
 
 ################################################################################
@@ -231,6 +235,7 @@ RUN bash /builder-scripts/preload-cache.sh
 # Install deps (comfyui-frontend-package, etc) pair to the preloaded ComfyUI version
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
+        -c /builder-scripts/constraints.txt \
         -r '/default-comfyui-bundle/ComfyUI/requirements.txt' \
         -r '/default-comfyui-bundle/ComfyUI/custom_nodes/ComfyUI-Manager/requirements.txt' \
     && pip list

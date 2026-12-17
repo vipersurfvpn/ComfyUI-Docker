@@ -1,87 +1,97 @@
 ################################################################################
 # Dockerfile that builds 'yanwk/comfyui-boot:rocm6'
-# A runtime environment for https://github.com/comfyanonymous/ComfyUI
-# With ROCm 6 for AMD GPU.
+# A runtime environment for https://github.com/Comfy-Org/ComfyUI
+# Versions fixed:
+# - PyTorch 2.6.0
+# - Python 3.12
+# - ROCm 6.4.4
+# - GCC 13
+# - glibc 2.38 (from openSUSE Leap 15.6)
+# Ref: https://rocm.docs.amd.com/projects/radeon-ryzen/en/docs-6.4.4/docs/compatibility/compatibilityrad/native_linux/native_linux_compatibility.html#pytorch-rocm-support-matrix
 ################################################################################
 
-FROM opensuse/tumbleweed:latest
+FROM opensuse/leap:15.6
 
 LABEL maintainer="code@yanwk.fun"
-
-RUN set -eu
 
 ARG USING_GITHUB_ACTIONS=false
 
 ################################################################################
 # Python and tools
 
-# Note: CMake may use different version of Python. Using 'update-alternatives' to ensure default version.
 RUN --mount=type=cache,target=/var/cache/zypp \
     zypper addrepo --check --refresh --priority 90 \
-        'https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Tumbleweed/Essentials/' packman-essentials \
+        'https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Leap_15.6/Essentials/' packman-essentials \
     && zypper --gpg-auto-import-keys \
         install --no-confirm --auto-agree-with-licenses \
 python312-devel \
 python312-pip \
 python312-wheel \
 python312-setuptools \
-python312-Cython \
-python312-py-build-cmake \
-python312-aiohttp \
-python312-dbm \
-python312-ffmpeg-python \
-python312-GitPython \
-python312-httpx \
-python312-joblib \
-python312-lark \
-python312-matplotlib \
-python312-mpmath \
-python312-numba-devel \
-# python312-numpy \ # Numba conflicts with latest NumPy
-python312-onnx \
-python312-opencv \
-python312-pandas \
-python312-qrcode \
-python312-rich \
-python312-scikit-build \
-python312-scikit-build-core-pyproject \
-python312-scikit-image \
-python312-scikit-learn \
-python312-scipy \
-python312-svglib \
-python312-tqdm \
-    && rm /usr/lib64/python3.12/EXTERNALLY-MANAGED \
-    && update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 100
+python312-packaging \
+python312-dbm
 
-# Note: 'half' for ORT on ROCm.
 RUN --mount=type=cache,target=/var/cache/zypp \
     zypper --gpg-auto-import-keys \
         install --no-confirm --auto-agree-with-licenses \
 Mesa-libGL1 \
 Mesa-libEGL-devel \
-ghc-half \
 libgthread-2_0-0 \
-make \
-ninja \
-shadow \
-git \
-aria2 \
-fish \
-fd \
-vim \
-which \
-opencv \
-opencv-devel \
-ffmpeg \
+libQt5OpenGL-devel
+
+RUN --mount=type=cache,target=/var/cache/zypp \
+    zypper --gpg-auto-import-keys \
+        install --no-confirm --auto-agree-with-licenses \
+ffmpeg-8 \
 x264 \
 x265 \
-google-noto-sans-fonts \
+git \
+git-lfs
+
+# Note: 'half' for ORT on ROCm.
+RUN --mount=type=cache,target=/var/cache/zypp \
+    zypper --gpg-auto-import-keys \
+        install --no-confirm --auto-agree-with-licenses \
+ghc-half \
+make \
+cmake \
+bison \
+gawk \
+findutils \
+fd \
+ninja \
+rustup \
+shadow \
+aria2 \
+wget \
+vim \
+micro-editor \
+which \
+tar \
+gzip \
+xz \
+update-alternatives \
 google-noto-sans-cjk-fonts \
-google-noto-coloremoji-fonts
+noto-coloremoji-fonts
+
+RUN --mount=type=cache,target=/var/cache/zypp \
+    zypper --non-interactive \
+        install --force-resolution \
+fish
+
+# Remove the need for 'pip install --break-system-packages'
+RUN rm -vf /usr/lib64/python3.12/EXTERNALLY-MANAGED \
+    # Ensure default Python version
+    && update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 100
+
+# Temp fix for OpenCV on openSUSE
+ENV LD_PRELOAD=/usr/lib64/libjpeg.so.8
+
+# Temp fix for SentencePiece on CMAKE 4+
+ENV CMAKE_POLICY_VERSION_MINIMUM=3.5
 
 ################################################################################
 # GCC 13
-# GCC 12 was dropped in 2025 OpenSUSE Tumbleweed updates.
 # Keep in mind that (GCC >= 13) does not implicitly include <cstdint>. Some repos will need fix before compiling.
 
 RUN --mount=type=cache,target=/var/cache/zypp \
@@ -105,11 +115,12 @@ cpp13 \
 ################################################################################
 # Python Packages
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip list \
-    && pip install \
-        --upgrade pip wheel setuptools
+    pip install --upgrade \
+        pip wheel setuptools packaging \
+    && pip list
 
 # PyTorch ROCm
+# Ref: https://rocm.docs.amd.com/projects/radeon-ryzen/en/docs-6.4.4/docs/compatibility/compatibilityrad/native_linux/native_linux_compatibility.html#pytorch-rocm-support-matrix
 # Ref: https://rocm.docs.amd.com/projects/radeon/en/latest/docs/install/native_linux/install-pytorch.html
 # Ref: https://rocm.docs.amd.com/projects/radeon/en/latest/docs/install/native_linux/install-onnx.html
 # Ref: https://rocm.docs.amd.com/projects/install-on-linux/en/latest/install/3rd-party/pytorch-install.html
@@ -117,18 +128,18 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # Break down the steps for smaller image layers.
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
---no-deps https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/torch-2.7.1%2Brocm6.4.4.git1781ec08-cp312-cp312-linux_x86_64.whl
+--no-deps https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/torch-2.6.0%2Brocm6.4.4.git2feede28-cp312-cp312-linux_x86_64.whl
 
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
-https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/torch-2.7.1%2Brocm6.4.4.git1781ec08-cp312-cp312-linux_x86_64.whl \
-https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/pytorch_triton_rocm-3.3.1%2Brocm6.4.4.git9c7bc0a3-cp312-cp312-linux_x86_64.whl
+https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/torch-2.6.0%2Brocm6.4.4.git2feede28-cp312-cp312-linux_x86_64.whl \
+https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/pytorch_triton_rocm-3.2.0%2Brocm6.4.4.git20943800-cp312-cp312-linux_x86_64.whl
 
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
-https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/torchvision-0.22.1%2Brocm6.4.4.git59a3e1f9-cp312-cp312-linux_x86_64.whl \
-https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/torchaudio-2.7.1%2Brocm6.4.4.git95c61b41-cp312-cp312-linux_x86_64.whl \
-https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/apex-1.7.0a0%2Brocm6.4.4.git20a62dc5-cp312-cp312-linux_x86_64.whl \
+https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/torchvision-0.21.0%2Brocm6.4.4.git4040d51f-cp312-cp312-linux_x86_64.whl \
+https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/torchaudio-2.6.0%2Brocm6.4.4.gitd8831425-cp312-cp312-linux_x86_64.whl \
+https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/apex-1.6.0%2Brocm6.4.4.git6596002f-cp312-cp312-linux_x86_64.whl \
 https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/jax-0.4.35-py3-none-any.whl \
 https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/jaxlib-0.4.35-cp312-cp312-manylinux_2_28_x86_64.whl \
 https://repo.radeon.com/rocm/manylinux/rocm-rel-6.4.4/jax_rocm60_plugin-0.4.35-cp312-cp312-manylinux_2_28_x86_64.whl \
@@ -160,6 +171,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     cd /builder-scripts \
     && git clone https://github.com/facebookresearch/sam2.git \
     && cd sam2 \
+    && pip install hydra-core \
     && SAM2_BUILD_CUDA=0 pip install \
         -e . --no-deps --no-build-isolation \
     && cd /
@@ -194,7 +206,8 @@ RUN df -h \
 COPY runner-scripts/.  /runner-scripts/
 
 # For ROCm
-RUN groupadd --system video
+# Redundant as openSUSE Leap 15.6 already has 'video' group, but just in case.
+RUN groupadd --system --force video
 
 USER root
 VOLUME /root
